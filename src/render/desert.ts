@@ -3,6 +3,7 @@ import { add, cross, normalize, scale, sub, type Vec3 } from '../math';
 import type { Room } from '../rooms';
 import { MAT, noise2, type MeshBuilder, type UV } from './geometry';
 import { arcTube, bolster, cushion, rug } from './furniture';
+import { tuft } from './grass';
 import { branch, frustum, random } from './props';
 
 // A Bedouin camp in the dunes: orange sand, rippled by the wind, rising to great dunes all round;
@@ -28,6 +29,29 @@ export function buildDesert(m: MeshBuilder, room: Room, detail: Detail) {
   m.seeThrough(() => m.at([1.12, 0.066, -0.25], -0.2, () => cushion(m, 0.46, 0.46, 0.12, 0, 4, [0.42, 0.05, 0.04], { tassels: true })));
   m.seeThrough(() => m.at([0.98, 0.006, 0.42], 0.3, () => teaTray(m)));
   m.seeThrough(() => buildBranches(m, detail));
+  buildGrass(m, detail);
+}
+
+/**
+ * Desert grass (drinn): clumps of dry, pale blades here and there in the sand round the camp,
+ * each clump a few tufts close together. (None where the tent stands, or by the fire.)
+ */
+function buildGrass(m: MeshBuilder, detail: Detail) {
+  const rnd = random(41);
+  const clumps = detail === 'high' ? 26 : 14;
+  for (let i = 0; i < clumps; i++) {
+    const r = 3.2 + 15 * Math.pow(rnd(), 1.5);
+    const a = rnd() * Math.PI * 2;
+    const [cx, cz] = [Math.cos(a) * r, Math.sin(a) * r];
+    const size = 0.22 + 0.25 * rnd();
+    const n = 3 + Math.floor(rnd() * 4);
+    const inTent = Math.abs(cx) < TENT.halfWidth + 1 && cz < TENT.z + TENT.front + 1 && cz > TENT.z + TENT.back - 1;
+    for (let k = 0; k < n; k++) {
+      const [x, z] = [cx + (rnd() - 0.5) * 0.5, cz + (rnd() - 0.5) * 0.5];
+      const h = size * (0.7 + 0.5 * rnd());
+      if (!inTent) tuft(m, [x, sandHeight(x, z), z], h, 1.35 + 0.5 * rnd(), i * 7 + k);
+    }
+  }
 }
 
 /** The dome of the sky (its shader draws the sky seen through it). */

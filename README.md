@@ -443,7 +443,23 @@ more of the firelight back than a brick one.
 
 The brickwork has relief: its joints are raked back and its faces rough (the normal is tilted
 by the slope of that relief, worked out in the wall's own coordinates), so lamplight and
-candlelight coming across a wall pick out every course.
+candlelight coming across a wall pick out every course. So have the tiles: the hacienda's glazed
+Talavera and its handmade terracotta, and the stone flags of the brick hearth, are each a little
+pillowed, the joints between them lower.
+
+Only the firebox itself counts as behind the opening. The walls either side of a chimney breast
+stand further back than the opening's plane, but they are in the room: they get the room's
+bounced light and the lamps', and none of the fire's direct light, which cannot reach them.
+(They used to be taken for part of the firebox, which left the brick hearth's alcoves and the
+hacienda's back wall nearly dark.)
+
+**Grass** (`src/render/grass.ts`). Round the campfire the meadow's grass stands in tufts beyond
+the trodden earth, thick near the camp and thinning out, green going gold, a few in flower
+(lupine, paintbrush); in the desert, clumps of dry grass dot the sand round the camp. A tuft is
+two upright cards, crossed; the shader draws a dozen blades on each and leaves out the rest, as
+with the fir (and any of it right before the eye). Near the fire the blades are lit as if they
+leant toward it (upright blades show their faces to a low light); far off, as the ground is.
+Furnished has half the tufts of Full; Simple has none.
 
 **Christmas** (`src/render/christmas.ts`). The fir, on the tree and in the garland, is built of
 sprays: each branch is a few plain strips fanned about its line, and the shader draws the
@@ -505,8 +521,10 @@ of the still scene, how much of what is round it (within a third of a metre) sta
 own surface says how closed in it is, and the room's bounced light, and half of the direct
 light, is dimmed by that. So books have depth on their shelves, a chair stands on the floor
 rather than floating over it, and the corners of a room fall away. It is worked out from the
-kept depth and normals only when the eye moves, like the materials, and costs nothing while
-the view holds still.
+kept depth only when the eye moves, like the materials, and costs nothing while the view holds
+still. (Which way a point faces is read from the depth itself, from how it lies against its
+neighbours in the picture: not from the normal it is lit by, which relief tilts and which leaves
+and blades of grass borrow.)
 
 Glowing surfaces (char, coals, sparks) keep their true colour, but their brightness is
 compressed. The eye adapts and sees embers glowing brightly next to flames; a camera

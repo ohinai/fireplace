@@ -184,6 +184,8 @@ function buildBreast(m: MeshBuilder, room: Room) {
     let n = normalize(cross(sub(top, bottom), [0, 0, -1]));
     if (n[0] * side < 0) n = scale(n, -1);
     m.quad(bottom, top, [top[0], CEILING, WALL], [bottom[0], BEAM_TOP, WALL], n, MAT.plaster, zy);
+    // (And the wall behind, which shows beside the hood where it narrows.)
+    for (const p of [[bottom[0], BEAM_TOP, WALL], [bottom[0], CEILING, WALL], [top[0], CEILING, WALL]] as Vec3[]) m.vertex(p, [0, 0, 1], xy(p), MAT.plaster);
   }
 }
 

@@ -79,6 +79,7 @@ export const MAT = {
   bauble: 60, // extra: colour; uv: the fairy lights' glow on it, a seed
   wrap: 61, // wrapping paper; extra: its pattern and two colours
   knit: 62, // a stocking; extra: its style, its length
+  grass: 63, // a tuft (grass.ts): uv across and up it (m); extra: its height, how dry, a seed
 } as const;
 
 /** Floats per vertex: position(3) normal(3) uv(2) material(1) extra(3). */

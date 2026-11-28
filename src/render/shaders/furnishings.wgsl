@@ -439,6 +439,47 @@ fn fringeThread(uv: vec2<f32>, extra: vec3<f32>) -> bool {
   return fract(t) < 0.55 && beyond < len;
 }
 
+// ---- Grass ---------------------------------------------------------------------------------------
+
+// A tuft of grass on its card (uv: across the card from its middle, and up from the ground, in m;
+// extra: the tuft's height, how dry (2 more: in flower), a seed): a dozen blades fanning out from
+// its foot, each its own length, leaning and bending over, tapering to a point; in a tuft in
+// flower, a few of them stems that end in a spike of flowers. Returns whether a blade is there,
+// how far up it (0..1), a random number for the blade, and whether it is a flower. (A blade is drawn
+// at least `grain` wide, the size of a pixel there: far off a tuft thickens rather than glitters.)
+fn grassTuft(uv: vec2<f32>, extra: vec3<f32>, grain: f32) -> vec4<f32> {
+  let height = max(extra.x, 0.02);
+  let flowering = extra.y >= 2.0;
+  var best = vec4<f32>(0.0);
+  for (var i = 0; i < 12; i++) {
+    let h = hash33(vec3<i32>(i, i32(extra.z), 5));
+    let len = height * (0.5 + 0.5 * h.x);
+    let t = uv.y / len;
+    if (t < 0.0 || t > 1.0) { continue; }
+    let foot = (h.y - 0.5) * 0.3 * height;
+    let lean = (h.z - 0.5) * 0.7 + 1.6 * foot / height;
+    let x = foot + lean * uv.y + (h.z - 0.5) * 0.8 * uv.y * t;
+    let flower = flowering && i < 3 && t > 0.72;
+    let wide = select(0.0024 * (1.0 - t * t) + 0.0004, 0.011 * sin(3.14159 * (t - 0.72) / 0.28) + 0.002, flower);
+    if (abs(uv.x - x) < max(wide, 0.5 * grain)) { best = vec4<f32>(1.0, t, h.x, select(0.0, 1.0, flower)); }
+  }
+  return best;
+}
+
+// Its blades: green, or gone to gold, or the pale straw of desert grass (extra.y: how dry, 0..2),
+// each a little different; darker down in the tuft, where the others shade it; flowers the
+// violet of lupine or the red of paintbrush.
+fn grass(blade: vec4<f32>, extra: vec3<f32>, p: vec3<f32>) -> Surface {
+  let dry = extra.y - select(0.0, 2.0, extra.y >= 2.0) + 0.35 * (blade.z - 0.5);
+  var col = mix(vec3<f32>(0.13, 0.2, 0.06), vec3<f32>(0.38, 0.31, 0.12), clamp(dry, 0.0, 1.0));
+  col = mix(col, vec3<f32>(0.6, 0.52, 0.34), clamp(dry - 1.0, 0.0, 1.0));
+  col *= (0.55 + 0.45 * smoothstep(0.0, 0.6, blade.y)) * (0.8 + 0.4 * blade.z);
+  if (blade.w > 0.5) {
+    col = select(vec3<f32>(0.2, 0.15, 0.5), vec3<f32>(0.62, 0.1, 0.05), fract(extra.z * 0.37) > 0.6) * (0.8 + 0.4 * valueNoise(p * 300.0));
+  }
+  return Surface(col, vec3<f32>(0.0), 0.05, 8.0);
+}
+
 // ---- Christmas ---------------------------------------------------------------------------------
 
 const FAIRY_LIGHT: f32 = 14.0; // how bright a fairy light's bulb is

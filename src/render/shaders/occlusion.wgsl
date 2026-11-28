@@ -41,11 +41,26 @@ fn worldAt(pix: vec2<f32>, depth: f32) -> vec3<f32> {
 // stands over the point's horizon.
 @fragment
 fn fsOcclusion(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
-  let depth = textureLoad(keptDepth, vec2<i32>(pos.xy), 0);
-  let N = textureLoad(keptNormal, vec2<i32>(pos.xy), 0).xyz;
+  let pix = vec2<i32>(pos.xy);
+  let depth = textureLoad(keptDepth, pix, 0);
+  let kept = textureLoad(keptNormal, pix, 0).xyz;
   // (The sky, and what gives its own light, has no surface to shade.)
-  if (depth >= 1.0 || dot(N, N) < 0.25) { return vec4<f32>(1.0); }
+  if (depth >= 1.0 || dot(kept, kept) < 0.25) { return vec4<f32>(1.0); }
   let P = worldAt(pos.xy, depth);
+  // Which way the surface faces, from how it lies against its neighbours in the picture (of each
+  // pair, the one nearer it in depth: not across an edge). Not the normal it is lit by, which
+  // relief tilts, and which leaves and blades of grass borrow from elsewhere.
+  let last = vec2<i32>(textureDimensions(keptDepth)) - 1;
+  let left = textureLoad(keptDepth, clamp(pix + vec2<i32>(-1, 0), vec2<i32>(0), last), 0);
+  let right = textureLoad(keptDepth, clamp(pix + vec2<i32>(1, 0), vec2<i32>(0), last), 0);
+  let above = textureLoad(keptDepth, clamp(pix + vec2<i32>(0, -1), vec2<i32>(0), last), 0);
+  let below = textureLoad(keptDepth, clamp(pix + vec2<i32>(0, 1), vec2<i32>(0), last), 0);
+  let across = select(worldAt(pos.xy + vec2<f32>(1.0, 0.0), right) - P, P - worldAt(pos.xy - vec2<f32>(1.0, 0.0), left), abs(left - depth) < abs(right - depth));
+  let down = select(worldAt(pos.xy + vec2<f32>(0.0, 1.0), below) - P, P - worldAt(pos.xy - vec2<f32>(0.0, 1.0), above), abs(above - depth) < abs(below - depth));
+  var N = cross(across, down);
+  if (dot(N, N) < 1e-20) { return vec4<f32>(1.0); }
+  N = normalize(N);
+  if (dot(N, F.camPos - P) < 0.0) { N = -N; }
   // REACH on the screen, in pixels (the projection's scale is the length of its second row).
   let zoom = length(vec3<f32>(F.viewProj[0][1], F.viewProj[1][1], F.viewProj[2][1]));
   let reach = min(REACH * 0.5 * F.resolution.y * zoom / distance(P, F.camPos), 0.2 * F.resolution.y);

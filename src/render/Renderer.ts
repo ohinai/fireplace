@@ -200,6 +200,8 @@ export class Renderer {
   // of the room's light): worked out with the rest of what is kept, roughly, then evened out.
   private readonly occlusionPipeline: GPURenderPipeline;
   private readonly softenPipeline: GPURenderPipeline;
+  /** Darken corners and crannies (occlusion.wgsl). (Off only to compare.) */
+  occlusion = true;
   private occlusionGroup: GPUBindGroup | null = null;
   private softenGroup: GPUBindGroup | null = null;
   private keptFresh = false;
@@ -1104,9 +1106,11 @@ export class Renderer {
     for (const [to, pipeline, group] of steps) {
       if (!group) continue;
       const open = enc.beginRenderPass({ label: pipeline.label, colorAttachments: [{ view: to.createView(), clearValue: [1, 1, 1, 1], loadOp: 'clear', storeOp: 'store' }] });
-      open.setPipeline(pipeline);
-      open.setBindGroup(0, group);
-      open.draw(3);
+      if (this.occlusion) {
+        open.setPipeline(pipeline);
+        open.setBindGroup(0, group);
+        open.draw(3);
+      }
       open.end();
     }
     this.keptView.set(camera.viewProj);

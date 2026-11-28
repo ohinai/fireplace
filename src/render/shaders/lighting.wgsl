@@ -11,15 +11,26 @@ fn openingTop(x: f32) -> f32 {
   return F.opening.y + (F.opening.z - F.opening.y) * sqrt(1.0 - u * u);
 }
 
-// Light passes between the firebox and the room only through the opening. (The fire lights the
-// firebox and the wall face around the opening fully, as before; round a campfire nothing is in
-// the way.)
+// Whether p is in the firebox: behind the plane of the opening, between its walls and below its
+// throat. (Everything else is the room: the walls either side of the chimney breast too, though
+// they stand further back than the opening.)
+fn inFirebox(p: vec3<f32>) -> bool {
+  // (A millimetre's leeway: the wall face round the opening lies in the plane z = 0, and where a
+  // point on it is worked out from the depth buffer (relight.wgsl) it can land a hair either side.)
+  return p.z < -0.001 && abs(p.x) < 0.5 && p.y < 0.9;
+}
+
+// Light passes between the firebox and the room only through the opening. (Within the firebox,
+// or within the room, nothing is in its way; nor round a campfire.)
 fn throughOpening(p: vec3<f32>, lp: vec3<f32>) -> f32 {
   if (F.opening.x <= 0.0) { return 1.0; }
   let lightInside = lp.z < 0.0;
-  // (A millimetre's leeway: the wall face round the opening lies in the plane z = 0, and where a
-  // point on it is worked out from the depth buffer (relight.wgsl) it can land a hair either side.)
-  if (lightInside && p.z <= 0.001) { return 1.0; }
+  let pointInside = inFirebox(p);
+  if (lightInside == pointInside) { return 1.0; }
+  // From the fire to the room: none of it reaches what stands back from the plane of the opening
+  // (the walls beside the chimney breast, its sides). (The wall face round the opening, in that
+  // plane, as before.)
+  if (lightInside && p.z <= 0.001) { return select(0.0, 1.0, p.z > -0.001); }
   if (!lightInside && p.z > -0.01) { return 1.0; }
   let c = mix(p, lp, p.z / (p.z - lp.z));
   let inside = min(F.opening.x - abs(c.x), min(c.y, openingTop(c.x) - c.y));
@@ -113,7 +124,8 @@ fn shadeIn(p: vec3<f32>, N: vec3<f32>, albedo: vec3<f32>, spec: f32, gloss: f32,
   // the whole room. The lamps' light is bounced round the room too. (Round a campfire there
   // is little to bounce it: it fades as fast as the fire's light.)
   let open = F.opening.x <= 0.0;
-  let inRoom = select(smoothstep(-0.05, 0.05, p.z), 1.0, open);
+  let boxed = !open && abs(p.x) < 0.5 && p.y < 0.9;
+  let inRoom = select(1.0, smoothstep(-0.05, 0.05, p.z), boxed);
   let fromFire = p - fireCentre();
   let spread = select(7.0, 2.5, open);
   let near = 1.0 / (1.0 + dot(fromFire, fromFire) / spread);

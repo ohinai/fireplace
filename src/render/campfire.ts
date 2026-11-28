@@ -3,6 +3,7 @@ import { normalize, type Vec3 } from '../math';
 import { ringStones, type Room } from '../rooms';
 import { MAT, noise2, type MeshBuilder, type UV } from './geometry';
 import { random, woodStack } from './props';
+import { tuft } from './grass';
 import { conifer, snag } from './trees';
 
 // A campfire in a subalpine meadow in the Cascades: a ring of field stones on trampled earth, a
@@ -29,6 +30,26 @@ export function buildCampsite(m: MeshBuilder, room: Room, detail: Detail) {
   m.seeThrough(() => buildStump(m));
   m.seeThrough(() => buildWoodpile(m));
   buildTrees(m, detail);
+  if (detail !== 'low') buildGrass(m, detail);
+}
+
+/**
+ * The meadow's grass, round the trodden ground of the camp: tufts thick near it (where the fire
+ * lights them) and thinning out across the meadow, in patches, taller further off; green going
+ * gold, here and there one in flower.
+ */
+function buildGrass(m: MeshBuilder, detail: Detail) {
+  const rnd = random(77);
+  const count = detail === 'high' ? 2200 : 1100;
+  for (let i = 0; i < count; i++) {
+    const r = 1.9 + 10 * Math.pow(rnd(), 1.7);
+    const a = rnd() * Math.PI * 2;
+    const [x, z] = [Math.cos(a) * r, Math.sin(a) * r];
+    const [h, d, f] = [rnd(), rnd(), rnd()];
+    // (None on the bare earth by the fire; few where the meadow is thin.)
+    if (rnd() > smooth(1.8, 2.9, r) || noise2(x * 0.9 + 3, z * 0.9) < 0.33) continue;
+    tuft(m, [x, groundHeight(x, z), z], 0.09 + 0.14 * h + 0.1 * smooth(3, 8, r), 0.15 + 0.75 * noise2(x * 0.3 + 9, z * 0.3) + 0.25 * d, i, f < 0.07);
+  }
 }
 
 function smooth(a: number, b: number, x: number) {

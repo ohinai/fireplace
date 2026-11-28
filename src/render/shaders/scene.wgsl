@@ -76,6 +76,7 @@ const MAT_FAIRY: u32 = 59u;
 const MAT_BAUBLE: u32 = 60u;
 const MAT_WRAP: u32 = 61u;
 const MAT_KNIT: u32 = 62u;
+const MAT_GRASS: u32 = 63u; // (furnishings.wgsl)
 
 const TALAVERA_TILE: f32 = 0.105; // m (must match hacienda.ts)
 const FLAME_HEIGHT: f32 = 0.03;
@@ -223,6 +224,22 @@ fn brickSlope(uv: vec2<f32>, size: vec2<f32>, joint: f32, depth: f32) -> vec2<f3
   let e = 0.0012;
   let dx = brickFace(uv + vec2<f32>(e, 0.0), size, joint) - brickFace(uv - vec2<f32>(e, 0.0), size, joint);
   let dy = brickFace(uv + vec2<f32>(0.0, e), size, joint) - brickFace(uv - vec2<f32>(0.0, e), size, joint);
+  return vec2<f32>(dx, dy) * (depth / (2.0 * e));
+}
+
+// How far the face of tiling stands out at uv (square tiles `size` across): 0 in the joints
+// between them to 1 on a tile, the tiles' edges rounded over.
+fn tileFace(uv: vec2<f32>, size: f32, joint: f32) -> f32 {
+  let f = abs(fract(uv / size) - 0.5);
+  let edge = (0.5 - max(f.x, f.y)) * size;
+  return smoothstep(joint * 0.5 - 0.001, joint * 0.5 + 0.006, edge);
+}
+
+// The slope of that relief (per m along uv), for joints `depth` deep (m).
+fn tileSlope(uv: vec2<f32>, size: f32, joint: f32, depth: f32) -> vec2<f32> {
+  let e = 0.0012;
+  let dx = tileFace(uv + vec2<f32>(e, 0.0), size, joint) - tileFace(uv - vec2<f32>(e, 0.0), size, joint);
+  let dy = tileFace(uv + vec2<f32>(0.0, e), size, joint) - tileFace(uv - vec2<f32>(0.0, e), size, joint);
   return vec2<f32>(dx, dy) * (depth / (2.0 * e));
 }
 
@@ -910,6 +927,18 @@ fn lookAt(in: VOut) -> Look {
   if (in.mat == MAT_LEAF && dot(N, F.camPos - p) < 0.0) { N = -N; } // (seen from either side)
   if (in.mat == MAT_RUG && (in.uv.y < 0.0 || in.uv.y > 1.0) && !fringeThread(in.uv, in.extra)) { discard; }
   var s: Surface;
+  if (in.mat == MAT_GRASS) {
+    // A tuft of grass: only its blades are there (and none of it right before the eye).
+    let blade = grassTuft(in.uv, in.extra, grain);
+    if (blade.x < 0.5 || smoothstep(0.9, 0.45, distance(p, F.camPos)) > bayer4(in.clip.xy)) { discard; }
+    // (Blades stand upright, turned every way: to a low light, the fire, they show their faces; to
+    // the sky, their tips. So near the fire they are lit as if they leant toward it; further off,
+    // where its light is little beside the sky's, as the ground is.)
+    let toFire = fireCentre() - p;
+    let lean = 0.9 / (1.0 + dot(toFire.xz, toFire.xz) / 6.0);
+    N = normalize(vec3<f32>(0.0, 1.0, 0.0) + lean * normalize(vec3<f32>(toFire.x, 0.0, toFire.z) + vec3<f32>(1e-5, 0.0, 0.0)));
+    return Look(N, grass(blade, in.extra, p), false);
+  }
   if (in.mat == MAT_FIR) {
     // A spray of fir: only its twigs and needles are there; seen from below, their paler side.
     let spray = firSpray(in.uv, in.extra.z, grain);
@@ -933,7 +962,10 @@ fn lookAt(in: VOut) -> Look {
       // across it, pick out every course.)
       N = bumped(embossed(N, brickSlope(in.uv, vec2<f32>(0.215, 0.075), 0.01, 0.003) * smoothstep(0.012, 0.003, grain), lie), p, 0.0007, 70.0);
     }
-    case MAT_HEARTH: { s = hearthStone(p, in.uv); }
+    case MAT_HEARTH: {
+      s = hearthStone(p, in.uv);
+      N = embossed(N, tileSlope(in.uv, 0.3, 0.008, 0.0016) * smoothstep(0.012, 0.003, grain), lie);
+    }
     case MAT_IRON: { s = iron(in.uv); }
     case MAT_BRASS: { s = Surface(vec3<f32>(0.5, 0.35, 0.12), vec3<f32>(0.0), 0.7, 60.0); }
     case MAT_PLASTER: {
@@ -949,8 +981,16 @@ fn lookAt(in: VOut) -> Look {
       N = bumped(bumped(N, p, 0.0035, 7.0), p, 0.0006, 45.0);
       s = adobe(p, N);
     }
-    case MAT_TALAVERA: { s = talavera(in.uv, p); }
-    case MAT_TERRACOTTA: { s = terracotta(in.uv); }
+    case MAT_TALAVERA: {
+      // (Glazed tiles, a little pillowed, the grout between them lower: lantern light slides off each.)
+      s = talavera(in.uv, p);
+      N = embossed(N, tileSlope(in.uv, TALAVERA_TILE, 0.004, 0.0013) * smoothstep(0.012, 0.003, grain), lie);
+    }
+    case MAT_TERRACOTTA: {
+      // (Handmade tiles: none quite flat, their edges worn round.)
+      s = terracotta(in.uv);
+      N = bumped(embossed(N, tileSlope(in.uv, 0.3, 0.012, 0.0022) * smoothstep(0.012, 0.003, grain), lie), p, 0.0009, 26.0);
+    }
     case MAT_BEAM: {
       s = beam(p);
       N = bumped(N, p, 0.002, 14.0);
