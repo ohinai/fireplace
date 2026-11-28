@@ -2,6 +2,7 @@ import type { Detail } from '../config';
 import type { Vec3 } from '../math';
 import type { Room } from '../rooms';
 import { cat } from './cat';
+import { bow, christmasTree, garland, hearthSprigs, poinsettia, present, stocking } from './christmas';
 import { armchair, bookshelf, candlestick, companionSet, figPlant, logBasket, mantelClock, picture, rug, sideTable, book } from './furniture';
 import { MAT, type MeshBuilder, type UV } from './geometry';
 
@@ -26,11 +27,12 @@ const xz = (p: Vec3): UV => [p[0], p[2]];
 /** The chair drawn up to the fire, and where one sits in it (see the room's 'chair' view). */
 export const ARMCHAIR = { at: [-1.45, FLOOR, 1.97] as Vec3, yaw: 2.54 };
 
-export function buildBrickRoom(m: MeshBuilder, room: Room, detail: Detail) {
+export function buildBrickRoom(m: MeshBuilder, room: Room, detail: Detail, festive = false) {
   buildShell(m, room);
   buildMantel(m);
   buildLamps(m, room);
   buildCandles(m, room);
+  if (festive) buildChristmas(m, room, detail);
   if (detail === 'low') return;
   // The mantelpiece: a clock in the middle, candlesticks at the ends, books, a painting above.
   m.at([0, 1.03, 0.08], 0, () => mantelClock(m));
@@ -58,7 +60,51 @@ export function buildBrickRoom(m: MeshBuilder, room: Room, detail: Detail) {
   // (Near the hearth, in the firelight: its head toward the fire, its face and its left side
   // toward the armchair.)
   m.seeThrough(() => cat(m, [0.38, FLOOR, 0.84], -2.55));
-  m.seeThrough(() => m.at([2.45, FLOOR, 0.55], 0, () => figPlant(m, 9)));
+  // (At Christmas the fig makes way for the tree.)
+  if (!festive) m.seeThrough(() => m.at([2.45, FLOOR, 0.55], 0, () => figPlant(m, 9)));
+}
+
+/**
+ * The room dressed for Christmas. Even at its simplest: a garland of fir along the mantel, in
+ * swags, with fairy lights and berries in it and a velvet bow at each end, three stockings
+ * hung from it, and sprigs of fir and baubles round the candles on the hearth. Furnished: a tree in the corner, hung with lights and baubles, and a poinsettia
+ * on the hearth. In full: presents under the tree.
+ */
+function buildChristmas(m: MeshBuilder, room: Room, detail: Detail) {
+  const [edge, front] = [1.045, 0.215]; // the top front edge of the mantel shelf
+  const hooks = [-0.8, -0.4, 0, 0.4, 0.8];
+  garland(m, hooks.map((x) => [x, edge, front] as Vec3), 0.115, 0.03, 0.34, detail);
+  for (const x of [-0.8, 0.8]) m.at([x, edge - 0.03, front + 0.05], 0, () => bow(m, 0.17));
+  // (A little to the left, their toes to the right: clear of the wall lights from where one sits.)
+  [-0.45, -0.13, 0.19].forEach((x, i) => m.at([x, 0.985, front + 0.045], 0, () => stocking(m, 0.3, [0, 2, 1][i])));
+  // Round the candles on the hearth: sprigs of fir, berries, a few baubles.
+  if (room.candles.length) {
+    const n = room.candles.length;
+    hearthSprigs(m, [room.candles.reduce((s, c) => s + c[0], 0) / n, 0, room.candles.reduce((s, c) => s + c[2], 0) / n]);
+  }
+  const spot = room.festive;
+  if (detail === 'low' || !spot) return;
+  m.seeThrough(() => m.at(spot.tree, spot.turn, () => christmasTree(m, detail)));
+  m.at([-0.6, 0, 0.3], 0.3, () => poinsettia(m, 4));
+  if (detail !== 'high') return;
+  // Presents under the tree, on the side toward the room: their pattern and two colours of
+  // paper (see giftWrap in the shader), and their ribbon.
+  const gold: Vec3 = [0.62, 0.43, 0.13];
+  const red: Vec3 = [0.46, 0.025, 0.035];
+  const cream: Vec3 = [0.74, 0.69, 0.58];
+  const presents: [Vec3, number, Vec3, Vec3, Vec3][] = [
+    [[-0.5, 0, 0.42], 0.5, [0.34, 0.2, 0.26], [3, 0, 1], gold],
+    [[-0.12, 0, 0.6], -0.25, [0.26, 0.26, 0.26], [0, 4, 4], red],
+    [[0.27, 0, 0.55], 0.9, [0.4, 0.12, 0.26], [1, 0, 2], gold],
+    [[0.55, 0, 0.26], 0.2, [0.22, 0.3, 0.2], [2, 1, 2], red],
+    [[0.24, 0.12, 0.56], 0.3, [0.2, 0.1, 0.16], [4, 5, 3], cream],
+    [[-0.3, 0, 0.78], 1.2, [0.2, 0.09, 0.14], [2, 0, 2], cream],
+  ];
+  m.seeThrough(() =>
+    m.at(spot.tree, 0, () => {
+      for (const [at, turn, size, paper, ribbon] of presents) m.at(at, turn, () => present(m, size, paper, ribbon));
+    }),
+  );
 }
 
 /**

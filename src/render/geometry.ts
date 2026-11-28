@@ -73,6 +73,12 @@ export const MAT = {
   teaGlass: 55,
   mountain: 56, // (uv.x: height up it)
   hair: 57, // Bigfoot's
+  // Christmas (christmas.ts).
+  fir: 58, // a spray of fir: uv across and along it (m); extra: the fairy lights' glow, how deep in the tree, its length
+  fairy: 59, // a fairy light (see MeshBuilder.fairy); extra: its colour
+  bauble: 60, // extra: colour; uv: the fairy lights' glow on it, a seed
+  wrap: 61, // wrapping paper; extra: its pattern and two colours
+  knit: 62, // a stocking; extra: its style, its length
 } as const;
 
 /** Floats per vertex: position(3) normal(3) uv(2) material(1) extra(3). */
@@ -91,7 +97,7 @@ const VOXEL = 0.08; // m: the grid on which they are known
  * candles flicker, the lamps are dimmed): drawn and lit afresh every frame. What the rest is made
  * of is worked out once and kept while the eye holds still (see Renderer.ts).
  */
-const CHANGING: ReadonlySet<number> = new Set([MAT.embers, MAT.wax, MAT.flame, MAT.shade, MAT.glass, MAT.jar, MAT.clockFace, MAT.fur]);
+const CHANGING: ReadonlySet<number> = new Set([MAT.embers, MAT.wax, MAT.flame, MAT.shade, MAT.glass, MAT.jar, MAT.clockFace, MAT.fur, MAT.fairy]);
 
 /** A scene's triangles, those that stand still first; `still` is how many vertices they take. */
 export function splitScene(vertices: Float32Array): { vertices: Float32Array; still: number } {
@@ -237,8 +243,8 @@ export class MeshBuilder {
     }
   }
 
-  /** An ellipsoid (radii along x, y, z). uv = (fraction round, fraction up). */
-  ellipsoid(centre: Vec3, radii: Vec3, mat: number, rows = 10, cols = 18) {
+  /** An ellipsoid (radii along x, y, z). uv = (fraction round, fraction up), or `uv` all over. */
+  ellipsoid(centre: Vec3, radii: Vec3, mat: number, rows = 10, cols = 18, uv?: UV) {
     const point = (i: number, j: number): [Vec3, Vec3] => {
       const lat = (i / rows) * Math.PI - Math.PI / 2;
       const lon = (j / cols) * Math.PI * 2;
@@ -250,7 +256,7 @@ export class MeshBuilder {
         const q = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j], [i + 1, j + 1], [i, j + 1]];
         for (const [a, b] of q) {
           const [p, n] = point(a, b);
-          this.vertex(p, n, [b / cols, a / rows], mat);
+          this.vertex(p, n, uv ?? [b / cols, a / rows], mat);
         }
       }
     }
@@ -432,6 +438,21 @@ export class MeshBuilder {
   }
 
   /**
+   * A fairy light at pos: a small bulb of coloured light, drawn as glowDot() draws its dots (the
+   * normal carries brightness, radius (m) and where it is in its twinkling, 0..1).
+   */
+  fairy(pos: Vec3, radius: number, bright: number, phase: number, colour: Vec3) {
+    const corners: UV[] = [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]];
+    // (The numbers ride in the normal, which a placement would turn: put them in afterwards.)
+    this.with(colour, () => {
+      for (const uv of corners) {
+        this.vertex(pos, [0, 0, 0], uv, MAT.fairy);
+        this.v.splice(this.v.length - VERTEX_FLOATS + 3, 3, bright, radius, phase);
+      }
+    });
+  }
+
+  /**
    * A pair of wings flapping (a moth or a bat): body at pos, flying along heading; flap -1..1
    * raises and lowers them. uv.x says pale (1) or dark (0).
    */
@@ -511,9 +532,10 @@ function coalLumps(x: number, z: number): number {
 /**
  * Everything that doesn't move: the room, the fireplace, what the logs rest on, the coals. How
  * much else there is (furniture, ornaments, trees) depends on the detail asked for. And the
- * kettle, if one has been set down by the fire.
+ * kettle, if one has been set down by the fire; and the Christmas decorations (`festive`), in a
+ * room that has them.
  */
-export function buildScene(room: Room, detail: Detail, withKettle = false): { vertices: Float32Array; clearings: Clearings } {
+export function buildScene(room: Room, detail: Detail, withKettle = false, festive = false): { vertices: Float32Array; clearings: Clearings } {
   const m = new MeshBuilder();
   if (room.key === 'desert') {
     buildDesert(m, room, detail);
@@ -524,7 +546,7 @@ export function buildScene(room: Room, detail: Detail, withKettle = false): { ve
     if (hacienda) buildAdobeFirebox(m);
     else buildFirebox(m, MAT.firebrick);
     if (hacienda) buildHacienda(m, room, detail);
-    else buildBrickRoom(m, room, detail);
+    else buildBrickRoom(m, room, detail, festive && !!room.festive);
     if (room.support === 'andirons') buildAndirons(m);
     else buildGrate(m);
   }

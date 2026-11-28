@@ -70,6 +70,12 @@ const MAT_KETTLE: u32 = 54u;
 const MAT_TEA_GLASS: u32 = 55u;
 const MAT_MOUNTAIN: u32 = 56u;
 const MAT_HAIR: u32 = 57u;
+// Christmas (furnishings.wgsl).
+const MAT_FIR: u32 = 58u;
+const MAT_FAIRY: u32 = 59u;
+const MAT_BAUBLE: u32 = 60u;
+const MAT_WRAP: u32 = 61u;
+const MAT_KNIT: u32 = 62u;
 
 const TALAVERA_TILE: f32 = 0.105; // m (must match hacienda.ts)
 const FLAME_HEIGHT: f32 = 0.03;
@@ -156,9 +162,10 @@ fn vs(v: VIn) -> VOut {
       let ribs = smoothstep(-0.17, -0.07, q.z) * smoothstep(0.17, 0.07, q.z) * smoothstep(0.012, 0.045, q.y);
       pos = v.pos + v.nrm * (0.003 * sin(F.time * 1.25) * ribs);
     }
-  } else if (mat == MAT_GLOW) {
-    // A glowing dot facing the viewer (normal: brightness, radius, tint). Never smaller on
-    // screen than a pixel or two; a dot made bigger is made dimmer to match.
+  } else if (mat == MAT_GLOW || mat == MAT_FAIRY) {
+    // A glowing dot facing the viewer (normal: brightness, radius, tint; or for a fairy light,
+    // where it is in its twinkling). Never smaller on screen than a pixel or two; a dot made
+    // bigger is made dimmer to match.
     let toCam = F.camPos - v.pos;
     let dist = length(toCam);
     let right = normalize(cross(vec3<f32>(0.0, 1.0, 0.0), toCam));
@@ -199,6 +206,42 @@ fn bricks(uv: vec2<f32>, size: vec2<f32>, joint: f32) -> vec2<f32> {
   let edge = min(min(local.x, size.x - local.x), min(local.y, size.y - local.y));
   let mortar = 1.0 - smoothstep(joint * 0.5 - 0.0015, joint * 0.5 + 0.0015, edge);
   return vec2<f32>(mortar, hash31(vec3<i32>(i32(col), i32(row), 17)));
+}
+
+// How far the face of brickwork stands out at uv: 0 in its joints, raked back, to 1 on a brick,
+// the bricks' edges a little rounded.
+fn brickFace(uv: vec2<f32>, size: vec2<f32>, joint: f32) -> f32 {
+  let row = floor(uv.y / size.y);
+  let shifted = uv.x / size.x + select(0.0, 0.5, (i32(row) & 1) == 1);
+  let local = vec2<f32>(fract(shifted) * size.x, uv.y - row * size.y);
+  let edge = min(min(local.x, size.x - local.x), min(local.y, size.y - local.y));
+  return smoothstep(joint * 0.5 - 0.001, joint * 0.5 + 0.005, edge);
+}
+
+// The slope of that relief (per m along uv), for joints raked back by `depth` (m).
+fn brickSlope(uv: vec2<f32>, size: vec2<f32>, joint: f32, depth: f32) -> vec2<f32> {
+  let e = 0.0012;
+  let dx = brickFace(uv + vec2<f32>(e, 0.0), size, joint) - brickFace(uv - vec2<f32>(e, 0.0), size, joint);
+  let dy = brickFace(uv + vec2<f32>(0.0, e), size, joint) - brickFace(uv - vec2<f32>(0.0, e), size, joint);
+  return vec2<f32>(dx, dy) * (depth / (2.0 * e));
+}
+
+// How a surface's own coordinates (uv, in m) lie in the world at a pixel: how the point seen and
+// its uv change from that pixel to the next across, and to the next down.
+struct Lie {
+  px: vec3<f32>,
+  py: vec3<f32>,
+  ux: vec2<f32>,
+  uy: vec2<f32>,
+};
+
+// Tilts normal N by relief whose slope along the surface's uv is `slope`.
+fn embossed(N: vec3<f32>, slope: vec2<f32>, lie: Lie) -> vec3<f32> {
+  let det = lie.ux.x * lie.uy.y - lie.uy.x * lie.ux.y;
+  if (abs(det) < 1e-14) { return N; }
+  let alongU = (lie.px * lie.uy.y - lie.py * lie.ux.y) / det;
+  let alongV = (lie.py * lie.ux.x - lie.px * lie.uy.x) / det;
+  return normalize(N - (alongU * slope.x + alongV * slope.y));
 }
 
 fn firebrick(p: vec3<f32>, uv: vec2<f32>, N: vec3<f32>) -> Surface {
@@ -834,7 +877,23 @@ struct Look {
 
 fn lookAt(in: VOut) -> Look {
   let p = in.wpos;
+  // How much of a surface's own coordinates a pixel spans here (for a fir's needles, which close
+  // up into a solid spray where they are finer than the picture).
+  let grain = max(length(dpdx(in.uv)), length(dpdy(in.uv)));
+  // And which way those coordinates run in the world (for relief worked out in them: brickwork).
+  let lie = Lie(dpdx(p), dpdy(p), dpdx(in.uv), dpdy(in.uv));
   if (in.clear > 0u && seeThrough(in.clear, in.clip.xy, p)) { discard; }
+  if (in.mat == MAT_FAIRY) {
+    // A fairy light: a bulb's small bright glow. Each breathes a little, at its own pace; one in
+    // six twinkles, fading and coming back.
+    let d2 = dot(in.uv, in.uv);
+    if (d2 > 1.0) { discard; }
+    let phase = in.nrm.y;
+    var level = 0.86 + 0.14 * sin(F.time * (0.5 + 1.1 * phase) + phase * 40.0);
+    if (phase > 0.833) { level *= 0.3 + 0.7 * smoothstep(-0.3, 0.5, sin(F.time * 1.6 + phase * 90.0)); }
+    let bulb = (1.0 - d2) * (1.0 - d2);
+    return Look(vec3<f32>(0.0), Surface(vec3<f32>(0.0), in.extra * (FAIRY_LIGHT * in.nrm.x * level * bulb), 0.0, 1.0), true);
+  }
   if (in.mat == MAT_SKY) {
     return Look(vec3<f32>(0.0), Surface(vec3<f32>(0.0), sky(normalize(p - F.camPos)), 0.0, 1.0), true);
   }
@@ -851,9 +910,29 @@ fn lookAt(in: VOut) -> Look {
   if (in.mat == MAT_LEAF && dot(N, F.camPos - p) < 0.0) { N = -N; } // (seen from either side)
   if (in.mat == MAT_RUG && (in.uv.y < 0.0 || in.uv.y > 1.0) && !fringeThread(in.uv, in.extra)) { discard; }
   var s: Surface;
+  if (in.mat == MAT_FIR) {
+    // A spray of fir: only its twigs and needles are there; seen from below, their paler side.
+    let spray = firSpray(in.uv, in.extra.z, grain);
+    if (spray.cover < 0.5) { discard; }
+    // (A spray seen on edge is left out, thinning away as it turns: a branch that points at the
+    // eye would otherwise show as the star its sprays make, end on.)
+    if (abs(dot(N, normalize(F.camPos - p))) < 0.08 + 0.24 * bayer4(in.clip.xy)) { discard; }
+    let below = dot(N, F.camPos - p) < 0.0;
+    if (below) { N = -N; }
+    return Look(N, fir(spray, in.place, below), false);
+  }
   switch (in.mat) {
-    case MAT_FIREBRICK: { s = firebrick(p, in.uv, N); }
-    case MAT_BRICK: { s = redBrick(p, in.uv); }
+    case MAT_FIREBRICK: {
+      s = firebrick(p, in.uv, N);
+      // (Its joints raked back a little; but not the floor, which is under ash.)
+      if (N.y < 0.5) { N = embossed(N, brickSlope(in.uv, vec2<f32>(0.23, 0.065), 0.006, 0.0016) * smoothstep(0.012, 0.003, grain), lie); }
+    }
+    case MAT_BRICK: {
+      s = redBrick(p, in.uv);
+      // (Old brick, its joints raked back and its faces rough: lamplight and candlelight, coming
+      // across it, pick out every course.)
+      N = bumped(embossed(N, brickSlope(in.uv, vec2<f32>(0.215, 0.075), 0.01, 0.003) * smoothstep(0.012, 0.003, grain), lie), p, 0.0007, 70.0);
+    }
     case MAT_HEARTH: { s = hearthStone(p, in.uv); }
     case MAT_IRON: { s = iron(in.uv); }
     case MAT_BRASS: { s = Surface(vec3<f32>(0.5, 0.35, 0.12), vec3<f32>(0.0), 0.7, 60.0); }
@@ -904,6 +983,9 @@ fn lookAt(in: VOut) -> Look {
     case MAT_CERAMIC: { s = ceramic(p, in.extra); }
     case MAT_PLATE: { s = talaveraPlate(in.uv); }
     case MAT_CHILE: { s = chile(p); }
+    case MAT_BAUBLE: { s = bauble(p, N, in.extra, in.uv); }
+    case MAT_WRAP: { s = giftWrap(in.uv, in.extra, p); }
+    case MAT_KNIT: { s = knit(in.uv, in.extra); }
     case MAT_EMBERS: { s = embers(p); }
     case MAT_FLOOR: { s = floorPlanks(p); }
     case MAT_MANTEL: { s = mantelWood(p); }

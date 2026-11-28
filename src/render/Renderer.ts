@@ -7,6 +7,7 @@ import volumeSrc from './shaders/volume.wgsl?raw';
 import flameNoiseSrc from './shaders/flame_noise.wgsl?raw';
 import flameCoordsSrc from './shaders/flame_coords.wgsl?raw';
 import relightSrc from './shaders/relight.wgsl?raw';
+import occlusionSrc from './shaders/occlusion.wgsl?raw';
 import fxaaSrc from './shaders/fxaa.wgsl?raw';
 import sceneSrc from './shaders/scene.wgsl?raw';
 import furnishingsSrc from './shaders/furnishings.wgsl?raw';
@@ -44,6 +45,7 @@ const KEPT_FORMAT: GPUTextureFormat = 'rgba16float'; // what the still scene is 
 // (Normals in full floats: a glossy highlight (glazed tiles, brass) turns a half float's error in
 // the normal into a few levels' difference in the picture.)
 const KEPT_NORMAL_FORMAT: GPUTextureFormat = 'rgba32float';
+const OPEN_FORMAT: GPUTextureFormat = 'r8unorm'; // how open each point of the still scene is to the room (occlusion.wgsl)
 /**
  * What the still scene's materials read from the frame's uniforms (as [first, end) float offsets
  * in writeFrame's layout), and by how much each may drift before they are worked out again: the
@@ -58,7 +60,7 @@ const KEPT_WATCH: [number, number, number][] = [
   [185, 186, 2e-4],
   [188, 188 + MAX_CLEARINGS + 1, 2e-4],
 ];
-const FRAME_SIZE = 896;
+const FRAME_SIZE = 928;
 const LIGHT_BLOCKS = 4 * 3 * 2;
 const BLOOM_LEVELS = 6;
 const LIGHT_FIELD_DIVISOR = 3;
@@ -193,7 +195,13 @@ export class Renderer {
   private readonly keepPipeline: GPURenderPipeline;
   private readonly relightPipeline: GPURenderPipeline;
   private relightGroup: GPUBindGroup | null = null;
-  private kept: { albedo: GPUTexture; normal: GPUTexture; emission: GPUTexture; depth: GPUTexture } | null = null;
+  private kept: { albedo: GPUTexture; normal: GPUTexture; emission: GPUTexture; depth: GPUTexture; rough: GPUTexture; open: GPUTexture } | null = null;
+  // How open each point of the still scene is to the room round it (corners and crannies get less
+  // of the room's light): worked out with the rest of what is kept, roughly, then evened out.
+  private readonly occlusionPipeline: GPURenderPipeline;
+  private readonly softenPipeline: GPURenderPipeline;
+  private occlusionGroup: GPUBindGroup | null = null;
+  private softenGroup: GPUBindGroup | null = null;
   private keptFresh = false;
   private readonly keptView = new Float32Array(16);
   private readonly keptFrame = new Float32Array(FRAME_SIZE / 4);
@@ -211,6 +219,8 @@ export class Renderer {
   readonly steam: Steam;
   /** A kettle set down by the fire (where the room has a place for one). */
   kettle = false;
+  /** The room dressed for Christmas (where it can be: see Room.festive). */
+  festive = false;
   /** Smooth the stair-stepped edges of the finished picture (anti-aliasing: fxaa.wgsl). */
   smoothEdges = true;
   /** Science overlays (off unless asked for). */
@@ -242,7 +252,9 @@ export class Renderer {
     private readonly format: GPUTextureFormat,
     private readonly logs: LogSystem,
     private detail: Detail,
+    festive = false,
   ) {
+    this.festive = festive;
     this.frameBuf = device.createBuffer({ label: 'frame', size: FRAME_SIZE, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
 
     const bb = buildBlackbodyTable();
@@ -252,7 +264,7 @@ export class Renderer {
 
     this.lightsBuf = device.createBuffer({ label: 'fire lights', size: LIGHT_BLOCKS * 32, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
 
-    const built = buildScene(logs.room, detail);
+    const built = buildScene(logs.room, detail, false, festive);
     const { vertices: verts, still } = splitScene(built.vertices);
     this.clearings = built.clearings;
     this.vertexCount = verts.length / VERTEX_FLOATS;
@@ -370,6 +382,18 @@ export class Renderer {
       primitive: { topology: 'triangle-list' },
       depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: true, depthCompare: 'always' },
     });
+
+    const occlusionModule = module('occlusion', frameSrc, occlusionSrc);
+    const occlusionPipeline = (label: string, entryPoint: string) =>
+      device.createRenderPipeline({
+        label,
+        layout: 'auto',
+        vertex: { module: occlusionModule, entryPoint: 'vs' },
+        fragment: { module: occlusionModule, entryPoint, targets: [{ format: OPEN_FORMAT }] },
+        primitive: { topology: 'triangle-list' },
+      });
+    this.occlusionPipeline = occlusionPipeline('occlusion', 'fsOcclusion');
+    this.softenPipeline = occlusionPipeline('occlusion softened', 'fsSoften');
 
     const logModule = module('logs', frameSrc, commonSrc, logsSharedSrc, lightingSrc, logsSrc);
     this.logPipeline = device.createRenderPipeline({
@@ -706,6 +730,8 @@ export class Renderer {
       normal: target('kept normal', KEPT_NORMAL_FORMAT),
       emission: target('kept emission', KEPT_FORMAT),
       depth: target('kept depth', DEPTH_FORMAT),
+      rough: target('kept openness, rough', OPEN_FORMAT),
+      open: target('kept openness', OPEN_FORMAT),
     };
     this.kept = kept;
     this.keptFresh = false;
@@ -720,6 +746,24 @@ export class Renderer {
         { binding: 4, resource: kept.normal.createView() },
         { binding: 5, resource: kept.emission.createView() },
         { binding: 6, resource: kept.depth.createView() },
+        { binding: 7, resource: kept.open.createView() },
+      ],
+    });
+    this.occlusionGroup = this.device.createBindGroup({
+      label: 'occlusion',
+      layout: this.occlusionPipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: { buffer: this.frameBuf } },
+        { binding: 1, resource: kept.normal.createView() },
+        { binding: 2, resource: kept.depth.createView() },
+      ],
+    });
+    this.softenGroup = this.device.createBindGroup({
+      label: 'occlusion softened',
+      layout: this.softenPipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 2, resource: kept.depth.createView() },
+        { binding: 3, resource: kept.rough.createView() },
       ],
     });
     const volume = target('fire', HDR_FORMAT);
@@ -813,11 +857,11 @@ export class Renderer {
     );
   }
 
-  /** Rebuilds the room around the fire (after the log model moved to another room, for more or less detail, or a kettle). */
+  /** Rebuilds the room around the fire (after the log model moved to another room, for more or less detail, a kettle, or Christmas). */
   setRoom(detail = this.detail) {
     this.detail = detail;
     this.steam.clear();
-    const built = buildScene(this.logs.room, detail, this.kettle);
+    const built = buildScene(this.logs.room, detail, this.kettle, this.festive);
     const { vertices: verts, still } = splitScene(built.vertices);
     this.clearings = built.clearings;
     this.fades.fill(0);
@@ -1055,6 +1099,16 @@ export class Renderer {
     pass.setVertexBuffer(0, this.vertexBuf);
     pass.draw(this.stillCount);
     pass.end();
+    // How open each point of it is to the room round it: roughly, then evened out.
+    const steps: [GPUTexture, GPURenderPipeline, GPUBindGroup | null][] = [[k.rough, this.occlusionPipeline, this.occlusionGroup], [k.open, this.softenPipeline, this.softenGroup]];
+    for (const [to, pipeline, group] of steps) {
+      if (!group) continue;
+      const open = enc.beginRenderPass({ label: pipeline.label, colorAttachments: [{ view: to.createView(), clearValue: [1, 1, 1, 1], loadOp: 'clear', storeOp: 'store' }] });
+      open.setPipeline(pipeline);
+      open.setBindGroup(0, group);
+      open.draw(3);
+      open.end();
+    }
     this.keptView.set(camera.viewProj);
     this.keptFrame.set(new Float32Array(this.frameData));
     this.keptFresh = true;
@@ -1198,6 +1252,14 @@ export class Renderer {
     f.set([p.saturation, room.sky ? p.starlight : 0, sim.quality.smooth ? 1 : 0, sim.quality.flameDetail ?? 0], 184);
     this.writeFades(f, camera, dt);
     f[220] = sim.quality.steadyFire ? 1 : 0;
+    // A Christmas tree's fairy lights light the room round it (there is a tree from Furnished up).
+    const tree = this.festive && this.detail !== 'low' ? room.festive : undefined;
+    if (tree) {
+      this.blackbody(tree.temp, colour);
+      f.set([...tree.light, 0, colour[0] * tree.power, colour[1] * tree.power, colour[2] * tree.power, 0], 224);
+    } else {
+      f.fill(0, 224, 232);
+    }
     this.device.queue.writeBuffer(this.frameBuf, 0, this.frameData);
   }
 

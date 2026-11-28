@@ -71,8 +71,8 @@ function forget(key: string) {
 
 // How the settings start, and what Reset puts them back to.
 const DEFAULT_LIGHTING: Lighting = { lamps: 0, candles: true, time: 'night' };
-type Look = { detail: Detail; sky: SkySettings; smoothEdges: boolean };
-const DEFAULT_LOOK: Look = { detail: 'medium', sky: { moon: true, constellations: false }, smoothEdges: true };
+type Look = { detail: Detail; sky: SkySettings; smoothEdges: boolean; festive: boolean };
+const DEFAULT_LOOK: Look = { detail: 'medium', sky: { moon: true, constellations: false }, smoothEdges: true, festive: false };
 const DEFAULT_VOLUME = 0.7;
 
 /**
@@ -184,7 +184,8 @@ async function start() {
   logs.reset();
   let sim = new FireSim(device, QUALITY[qualityKey], logs);
   sim.reset(params);
-  const renderer = new Renderer(device, context, format, logs, look.detail);
+  if (query.has('festive')) look.festive = query.get('festive') !== '0';
+  const renderer = new Renderer(device, context, format, logs, look.detail, look.festive);
   renderer.lighting = lighting;
   renderer.smoothEdges = look.smoothEdges;
   renderer.sky.moonless = !look.sky.moon;
@@ -451,7 +452,14 @@ async function start() {
     }
   };
 
-  const ui = createUI(params, { quality: qualityKey, detail: look.detail, smoothEdges: look.smoothEdges, view: logs.room.views[0].key, sky: look.sky }, sound, logs.room, fire.mode, { ...lighting }, {
+  /** Dresses the room for Christmas (where it can be), or puts the decorations away. */
+  const setFestive = (on: boolean) => {
+    look.festive = on;
+    renderer.festive = on;
+    renderer.setRoom();
+  };
+
+  const ui = createUI(params, { quality: qualityKey, detail: look.detail, festive: look.festive, smoothEdges: look.smoothEdges, view: logs.room.views[0].key, sky: look.sky }, sound, logs.room, fire.mode, { ...lighting }, {
     onRoom: (key) => {
       countEvent(`room/${key}`, `Room picked: ${ROOMS[key].label}`);
       setRoom(key);
@@ -471,6 +479,19 @@ async function start() {
       renderer.smoothEdges = on;
     },
     onKettle: (on) => setKettle(on),
+    onFestive: (on) => {
+      setFestive(on);
+      save('look', look);
+      countEvent(`festive/${on ? 'on' : 'off'}`, `Christmas decorations ${on ? 'put up' : 'taken down'}`);
+      if (!on) return;
+      // Step back to take it all in: the tree is off to one side of the fire.
+      const whole = logs.room.views.find((v) => v.key === 'room');
+      if (whole) {
+        camera.setView(whole);
+        ui.setView(whole.key);
+      }
+      ui.hint(look.detail === 'low' ? 'Merry Christmas! (There is a tree too, with Detail at Furnished or Full, under More settings)' : 'Merry Christmas!', 5);
+    },
     onSky: (sky) => {
       look.sky = sky;
       save('look', look);
@@ -558,7 +579,7 @@ async function start() {
     logs.setMoisture(null);
   };
   const refreshUI = (view?: string) =>
-    ui.refresh({ params, lighting, sky: look.sky, detail: look.detail, smoothEdges: look.smoothEdges, volume: sound.volume, quality: qualityKey, view, overlay: renderer.overlay, moisture: logs.wetness });
+    ui.refresh({ params, lighting, sky: look.sky, detail: look.detail, festive: look.festive, smoothEdges: look.smoothEdges, volume: sound.volume, quality: qualityKey, view, overlay: renderer.overlay, moisture: logs.wetness });
 
   /**
    * Puts every setting back to how it started: the sliders, the science, the lights, the sky,
@@ -577,8 +598,10 @@ async function start() {
     renderer.sky.moonless = !look.sky.moon;
     renderer.constellations = look.sky.constellations;
     skyLabels.replaceChildren();
-    if (look.detail !== DEFAULT_LOOK.detail) {
+    if (look.detail !== DEFAULT_LOOK.detail || look.festive !== DEFAULT_LOOK.festive) {
       look.detail = DEFAULT_LOOK.detail;
+      look.festive = DEFAULT_LOOK.festive;
+      renderer.festive = look.festive;
       renderer.setRoom(look.detail);
     }
     look.smoothEdges = DEFAULT_LOOK.smoothEdges;
@@ -640,6 +663,7 @@ async function start() {
         renderer.lighting = lighting;
       },
       setDetail: (detail) => renderer.setRoom(detail),
+      setFestive,
       kettle: () => kettle,
       stepKettle,
       intro,

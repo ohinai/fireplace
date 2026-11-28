@@ -32,6 +32,7 @@ interface DebugHooks {
   setMode: (mode: FireMode) => void;
   setLighting: (l: Partial<Lighting>) => void;
   setDetail: (detail: Detail) => void;
+  setFestive: (on: boolean) => void;
   kettle: () => Kettle | null;
   stepKettle: (dt: number) => void;
   intro: Intro;
@@ -52,6 +53,7 @@ interface DebugHooks {
  *   fire.renderer               the renderer itself (what it keeps of the still scene...)
  *   fire.look({ target, distance, yaw, pitch }), fire.view('chair')   points the camera and draws a frame
  *   fire.setDetail('high')      how much furniture and scenery there is
+ *   fire.setFestive(true)       the Christmas decorations (in the brick hearth's room)
  *   fire.intro                  the main page (unavailable('...') shows it as a browser without WebGPU would)
  */
 export function installDebug(h: DebugHooks) {
@@ -72,6 +74,7 @@ export function installDebug(h: DebugHooks) {
     setMode: h.setMode,
     setLighting: h.setLighting,
     setDetail: h.setDetail,
+    setFestive: h.setFestive,
     kettle: h.kettle,
     stepKettle: h.stepKettle,
     intro: h.intro,

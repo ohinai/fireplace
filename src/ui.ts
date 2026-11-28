@@ -134,6 +134,8 @@ export interface UIHandlers {
   onSky(sky: SkySettings): void;
   /** Set a kettle down by the fire, or take it away. */
   onKettle(on: boolean): void;
+  /** Dress the room for Christmas, or put the decorations away. */
+  onFestive(on: boolean): void;
   onRelight(): void;
   /** A slider was let go of (its value is already in the params): remember it. */
   onTweak(): void;
@@ -160,6 +162,7 @@ export interface Settings {
   lighting: Lighting;
   sky: SkySettings;
   detail: Detail;
+  festive: boolean;
   smoothEdges: boolean;
   volume: number;
   quality: string;
@@ -196,6 +199,7 @@ export interface SoundSettings {
 export interface Choices {
   quality: string;
   detail: Detail;
+  festive: boolean;
   smoothEdges: boolean;
   view: string;
   sky: SkySettings;
@@ -263,7 +267,8 @@ export function createUI(
     handlers.onSky({ ...sky });
   });
   const kettle = select('Kettle', [['none', 'None'], ['fire', 'By the fire']], 'none', (v) => handlers.onKettle(v === 'fire'));
-  body.append(moon.row, figures.row, kettle.row);
+  const festive = select('Decorations', [['none', 'None'], ['christmas', 'Christmas']], choices.festive ? 'christmas' : 'none', (v) => handlers.onFestive(v === 'christmas'), 'Dress the room for Christmas: a tree, a garland along the mantel, stockings');
+  body.append(moon.row, figures.row, kettle.row, festive.row);
   const volume = range('Volume', 0, 1, 0.05, sound.volume, percent, (v) => handlers.onVolume(v));
   body.append(volume.row);
 
@@ -475,6 +480,7 @@ export function createUI(
     candles.row.style.display = r.candles.length ? '' : 'none';
     kettle.row.style.display = r.kettle ? '' : 'none';
     kettle.input.value = 'none';
+    festive.row.style.display = r.festive ? '' : 'none';
   };
   offerRoom(room);
 
@@ -626,6 +632,7 @@ export function createUI(
       moon.input.value = sky.moon ? 'shown' : 'hidden';
       figures.input.value = sky.constellations ? 'figures' : 'plain';
       detailSelect.input.value = s.detail;
+      festive.input.value = s.festive ? 'christmas' : 'none';
       edgesSelect.input.value = s.smoothEdges ? 'smooth' : 'sharp';
       volume.set(s.volume);
       qualitySelect.input.value = s.quality;

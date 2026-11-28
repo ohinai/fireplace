@@ -85,6 +85,11 @@ export interface Room {
   candles: Vec3[]; // candle flames (their base); at most three
   lamps: Lamp[]; // at most two
   wild: Wild | null; // out in the open: what lives round it
+  /**
+   * A room that can be decorated for Christmas: where its tree stands (on the floor), and the
+   * light the tree's fairy lights throw into the room (from `light`, as a lamp's).
+   */
+  festive?: { tree: Vec3; turn: number; light: Vec3; temp: number; power: number };
   /** Out in the open: where on Earth (for the stars), how high (m, for boiling water), how big the dome of the sky is. */
   sky: { place: Place; altitude: number; radius: number } | null;
 }
@@ -110,7 +115,9 @@ export const ROOMS: Record<RoomKey, Room> = {
       orbit('close', 'Close up', [0, 0.2, -0.2], 0.95, 0, 0.12),
       orbit('low', 'Hearth level', [0, 0.24, -0.2], 1.3, 0.1, 0.0),
       orbit('chair', 'From the armchair', [0.05, 0.42, -0.12], 2.75, -0.62, 0.2),
-      orbit('room', 'The room', [0, 0.75, 0], 3.6, 0.28, 0.08, 46),
+      // (From the middle of the room: the bookshelves either side, and the corner where the fig
+      // stands, or at Christmas the tree.)
+      orbit('room', 'The room', [0.45, 0.85, 0.2], 3.9, 0.02, 0.06, 48),
     ],
     frameWidth: 0.5,
     orbit: FIREPLACE_ORBIT,
@@ -137,6 +144,8 @@ export const ROOMS: Record<RoomKey, Room> = {
     // On a trivet inside the firebox, beside the grate, its spout toward the room.
     kettle: { at: [0.305, 0.045, -0.12], yaw: 0.5, trivet: true },
     wild: null,
+    // At Christmas: a tree in the corner to the right of the fireplace, before the bookshelves.
+    festive: { tree: [1.8, -0.05, 0.6], turn: 0.4, light: [1.8, 0.95, 0.6], temp: 2450, power: 0.5e-4 },
   },
   // A Spanish hacienda: a whitewashed chimney breast with an arched opening framed in
   // Talavera tiles, a raised tiled hearth, iron andirons, and holm oak and olive to burn.

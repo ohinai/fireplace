@@ -76,6 +76,15 @@ fn outsideLight(p: vec3<f32>, N: vec3<f32>) -> vec3<f32> {
 // Outgoing light from a surface: the flames' lights, the coals, candles and lamps, light
 // bounced around the room, light from outside, and the surface's own glow.
 fn shade(p: vec3<f32>, N: vec3<f32>, albedo: vec3<f32>, spec: f32, gloss: f32, emission: vec3<f32>) -> vec3<f32> {
+  return shadeIn(p, N, albedo, spec, gloss, emission, 1.0);
+}
+
+// The same, for a point that is open to the room round it by `openness` (1: to all of it; less in a corner, under
+// a shelf, where things stand close: see occlusion.wgsl). The light that comes from all round, bounced
+// off the room or from the sky, is dimmed by as much; the light of the fire, the candles and the
+// lamps by half as much (nothing here casts a shadow: what closes a point in would shade it from
+// some of them).
+fn shadeIn(p: vec3<f32>, N: vec3<f32>, albedo: vec3<f32>, spec: f32, gloss: f32, emission: vec3<f32>, openness: f32) -> vec3<f32> {
   let V = normalize(F.camPos - p);
   var lit = Lit(vec3<f32>(0.0), vec3<f32>(0.0));
   var total = vec3<f32>(0.0);
@@ -118,7 +127,18 @@ fn shade(p: vec3<f32>, N: vec3<f32>, albedo: vec3<f32>, spec: f32, gloss: f32, e
     let fromLamp = p - lp.xyz;
     bounce += lc * mix(0.02, 0.15 * F.opening.w, inRoom) / (1.0 + dot(fromLamp, fromLamp) / spread);
   }
-  return albedo / PI * (lit.diffuse + bounce) + albedo * outsideLight(p, N) + spec * lit.specular / PI + emission;
+  // A Christmas tree's fairy lights, as one soft light from the middle of the tree. (Soft: it
+  // comes from all over the tree, so close by it falls off less steeply than a point's would.)
+  let tree = F.festive[1].rgb;
+  if (tree.r + tree.g + tree.b > 0.0) {
+    let fromTree = p - F.festive[0].xyz;
+    let d2 = dot(fromTree, fromTree) + 0.35;
+    let facing = 0.5 + 0.5 * dot(N, -fromTree) * inverseSqrt(d2);
+    lit.diffuse += tree * (facing * throughOpening(p, F.festive[0].xyz) / d2);
+    bounce += tree * mix(0.02, 0.15 * F.opening.w, inRoom) / (1.0 + dot(fromTree, fromTree) / spread);
+  }
+  let direct = 0.5 + 0.5 * openness;
+  return albedo / PI * (lit.diffuse * direct + bounce * openness) + albedo * outsideLight(p, N) * openness + spec * lit.specular * direct / PI + emission;
 }
 
 // The sky's own light in direction d, without the Moon's disc or the Milky Way: a dark night sky,
@@ -151,7 +171,12 @@ fn skyGradient(d: vec3<f32>) -> vec3<f32> {
 // A surface as the eye sees it: lit, and out in the open, faded into the sky with distance (the
 // far hills and the mountain).
 fn seen(p: vec3<f32>, N: vec3<f32>, albedo: vec3<f32>, spec: f32, gloss: f32, emission: vec3<f32>) -> vec3<f32> {
-  var colour = shade(p, N, albedo, spec, gloss, emission);
+  return seenIn(p, N, albedo, spec, gloss, emission, 1.0);
+}
+
+// (And for a point open to the room round it by `openness`: see shadeIn.)
+fn seenIn(p: vec3<f32>, N: vec3<f32>, albedo: vec3<f32>, spec: f32, gloss: f32, emission: vec3<f32>, openness: f32) -> vec3<f32> {
+  var colour = shadeIn(p, N, albedo, spec, gloss, emission, openness);
   if (F.opening.x <= 0.0) {
     let away = p - F.camPos;
     let haze = 1.0 - exp(-max(length(away) - 20.0, 0.0) / 380.0);

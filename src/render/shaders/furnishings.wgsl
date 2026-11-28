@@ -438,3 +438,168 @@ fn fringeThread(uv: vec2<f32>, extra: vec3<f32>) -> bool {
   let len = 0.035 + 0.015 * hash31(vec3<i32>(i32(t), select(0, 1, uv.y > 1.0), 9));
   return fract(t) < 0.55 && beyond < len;
 }
+
+// ---- Christmas ---------------------------------------------------------------------------------
+
+const FAIRY_LIGHT: f32 = 14.0; // how bright a fairy light's bulb is
+const FAIRY_GLOW: f32 = 0.4; // and its glow on the needles (and the baubles) round it
+const FIR_TWIGS: f32 = 0.034; // m between the twigs along a branch
+const FIR_NEEDLE: f32 = 0.016; // m: a needle's length
+const FIR_NEEDLES: f32 = 0.0027; // m between needles along a twig
+
+// What of a spray of fir is at a point on it.
+struct Needles {
+  cover: f32, // 1 where there is a twig or a needle, 0 between them
+  along: f32, // how far out along its needle (0 at the twig, 1 at the tip)
+  id: f32, // a random number for the needle
+  wood: f32, // 1 on the twig itself
+};
+
+// How long the twig that leaves a branch a share q of the way along it is, as a share of the
+// branch's length: they make a spray the shape of a kite. (As twigLength in christmas.ts, which
+// cuts the strip to fit.)
+fn twigLength(q: f32) -> f32 {
+  return 0.4 * min(1.0, 3.0 * q + 0.3) * pow(max(1.0 - q, 0.0), 0.85);
+}
+
+// A twig `len` long and the needles along it, at a point `a` along it and `b` to one side (m):
+// the needles leave it on both sides, slanting toward its tip, each its own length, shorter at
+// the tip. A needle is drawn at least `grain` wide (the size of a pixel there): far off they
+// close up into a band rather than glitter.
+fn needled(a: f32, b: f32, len: f32, grain: f32, seed: f32) -> Needles {
+  var out = Needles(0.0, 0.0, 0.0, 0.0);
+  if (a < -FIR_NEEDLE || a > len + FIR_NEEDLE) { return out; }
+  let side = abs(b);
+  let t = (a - side * 0.7) / FIR_NEEDLES;
+  let n = round(t);
+  let root = n * FIR_NEEDLES;
+  let h = hash31(vec3<i32>(i32(n), i32(seed), select(0, 1, b > 0.0)));
+  let reach = FIR_NEEDLE * (0.7 + 0.3 * h) * (0.5 + 0.5 * smoothstep(len, len - 0.03, root));
+  let off = abs(t - n) * FIR_NEEDLES * 0.82;
+  let along = side / (0.82 * reach);
+  if (root >= 0.0 && root <= len && along <= 1.0 && off <= max(0.0006, 0.6 * grain)) { out = Needles(1.0, along, h, 0.0); }
+  if (a >= 0.0 && a <= len && side <= max(0.0011, 0.5 * grain)) { out = Needles(1.0, 0.0, h, 1.0); }
+  return out;
+}
+
+// A spray of fir (uv: across it and along it from the trunk, in m; len: the branch's length):
+// the branch with its own needles, and twigs leaving it to either side in turn, slanting toward
+// its tip, each with its needles.
+fn firSpray(uv: vec2<f32>, len: f32, grain: f32) -> Needles {
+  var best = needled(uv.y, uv.x, len, grain, 1.0);
+  let ax = abs(uv.x);
+  let shift = select(0.25, 0.75, uv.x > 0.0);
+  let j0 = floor((uv.y - ax * (0.64 / 0.77)) / FIR_TWIGS - shift);
+  for (var k = 0; k < 2; k++) {
+    let j = j0 + f32(k);
+    let root = (j + shift) * FIR_TWIGS;
+    if (root < 0.01 || root > len) { continue; }
+    let dy = uv.y - root;
+    let own = 0.72 + 0.28 * hash31(vec3<i32>(i32(j), i32(shift * 4.0), i32(len * 977.0)));
+    let twig = needled(ax * 0.77 + dy * 0.64, dy * 0.77 - ax * 0.64, twigLength(root / len) * len * own, grain, 2.0 + 2.0 * j + shift * 4.0);
+    if (twig.cover > best.cover || twig.wood > best.wood) { best = twig; }
+  }
+  return best;
+}
+
+// A fir's needles: dark and glossy above, each a little different, the new growth at their tips
+// lighter; paler and silvery beneath; darker deep in the tree, where little light gets; and lit
+// by the fairy lights among them (place: their glow there, how far out from the trunk, 0..1).
+fn fir(n: Needles, place: vec3<f32>, below: bool) -> Surface {
+  var col = mix(vec3<f32>(0.016, 0.052, 0.026), vec3<f32>(0.05, 0.11, 0.04), n.along * n.along * 0.8) * (0.65 + 0.7 * n.id);
+  col = mix(col, vec3<f32>(0.09, 0.06, 0.035), n.wood);
+  if (below) { col = mix(col, vec3<f32>(0.1, 0.14, 0.11), 0.3); }
+  col *= mix(0.3, 1.0, smoothstep(0.0, 1.0, place.y));
+  let lit = vec3<f32>(1.0, 0.68, 0.32) * (place.x * FAIRY_GLOW);
+  return Surface(col, col * lit, 0.22, 18.0);
+}
+
+// A glass bauble (extra: its colour; uv.x: the fairy lights' glow on it; uv.y: a seed): it
+// mirrors the lights round it as bright points, and glows a little with their colour.
+fn bauble(p: vec3<f32>, N: vec3<f32>, colour: vec3<f32>, uv: vec2<f32>) -> Surface {
+  let V = normalize(F.camPos - p);
+  let R = reflect(-V, N);
+  let points = voronoi(R * 3.2 + vec3<f32>(uv.y * 7.3, uv.y * 3.1, 1.0));
+  let glints = smoothstep(0.2, 0.05, points.x) * step(0.4, points.z);
+  let rim = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+  // (The room mirrored in it: dark below, the tree's glow above and round its edge.)
+  let sheen = 0.2 + 0.5 * smoothstep(-0.3, 0.9, R.y) + 0.7 * rim;
+  let warm = vec3<f32>(1.0, 0.7, 0.36);
+  let lit = warm * uv.x * (0.09 * sheen + 1.5 * glints);
+  return Surface(colour * 0.28, (colour * 0.9 + 0.06) * lit, 1.3, 90.0);
+}
+
+// The colours of wrapping paper.
+fn paperColour(i: f32) -> vec3<f32> {
+  var colours = array<vec3<f32>, 6>(
+    vec3<f32>(0.47, 0.03, 0.04), vec3<f32>(0.03, 0.19, 0.08), vec3<f32>(0.76, 0.71, 0.6),
+    vec3<f32>(0.6, 0.43, 0.14), vec3<f32>(0.44, 0.3, 0.17), vec3<f32>(0.04, 0.07, 0.2));
+  return colours[u32(i + 0.5) % 6u];
+}
+
+// Wrapping paper (uv: m across the box's face; extra: the pattern, and its two colours): plain,
+// striped on the slant, dotted, tartan, or scattered with little stars.
+fn giftWrap(uv: vec2<f32>, extra: vec3<f32>, p: vec3<f32>) -> Surface {
+  let a = paperColour(extra.y);
+  let b = paperColour(extra.z);
+  var col = a;
+  switch (u32(extra.x + 0.5)) {
+    case 1u: { col = mix(a, b, step(0.5, fract((uv.x + uv.y) / 0.04))); }
+    case 2u: {
+      let g = uv / 0.032;
+      let c = vec2<f32>(fract(g.x + 0.5 * step(0.5, fract(floor(g.y) * 0.5))) - 0.5, fract(g.y) - 0.5);
+      col = mix(a, b, smoothstep(0.25, 0.21, length(c)));
+    }
+    case 3u: {
+      let g = fract(uv / 0.09);
+      let broad = step(vec2<f32>(0.5), g);
+      col = mix(a, b, 0.5 * (broad.x + broad.y));
+      let fine = step(abs(g - vec2<f32>(0.25)), vec2<f32>(0.035));
+      col = mix(col, vec3<f32>(0.78, 0.66, 0.3), max(fine.x, fine.y) * 0.85);
+    }
+    case 4u: {
+      let g = uv / 0.045;
+      let cell = floor(g);
+      let c = fract(g) - 0.5 + (hash33(vec3<i32>(vec2<i32>(cell), 3)).xy - 0.5) * 0.4;
+      let ang = atan2(c.y, c.x) + hash31(vec3<i32>(vec2<i32>(cell), 7)) * 6.28;
+      col = mix(a, b, smoothstep(0.02, -0.01, length(c) - 0.13 - 0.07 * cos(ang * 5.0)));
+    }
+    default: {}
+  }
+  col *= 0.88 + 0.14 * fbm(p * 70.0);
+  return Surface(col, vec3<f32>(0.0), 0.28, 34.0);
+}
+
+// A knitted stocking (uv: round it, 0.5 at the back of the leg, and from cuff to toe, 0..1;
+// extra: its style, 0 red, 1 green, 2 cream, 3 the thick white cuff; its length in m): rows of
+// stitches, a band of diamonds between stripes below the cuff, the heel and toe in another colour.
+fn knit(uv: vec2<f32>, extra: vec3<f32>) -> Surface {
+  let style = u32(extra.x + 0.5);
+  let len = max(extra.y, 0.05);
+  let st = vec2<f32>(uv.x * 46.0, uv.y * len / 0.0046);
+  let cell = floor(st);
+  let f = fract(st);
+  // Each stitch a little V of two strands.
+  let v = abs(abs(f.x - 0.5) * 2.0 - 0.5 + (f.y - 0.5) * 0.5);
+  let yarn = 0.7 + 0.3 * smoothstep(0.5, 0.1, v);
+  let fuzz = 0.85 + 0.25 * valueNoise(vec3<f32>(st * 2.3, 1.0));
+  if (style == 3u) {
+    return Surface(vec3<f32>(0.8, 0.78, 0.72) * (0.72 + 0.28 * yarn) * fuzz, vec3<f32>(0.0), 0.0, 1.0);
+  }
+  let red = vec3<f32>(0.5, 0.03, 0.04);
+  let green = vec3<f32>(0.04, 0.2, 0.09);
+  let cream = vec3<f32>(0.76, 0.71, 0.6);
+  var body = red;
+  var other = cream;
+  if (style == 1u) { body = green; other = cream; }
+  if (style == 2u) { body = cream; other = red; }
+  var col = body;
+  // The band: two stripes, diamonds between them.
+  let row = cell.y - 16.0;
+  let stripe = step(abs(row), 0.6) + step(abs(row - 16.0), 0.6);
+  let diamond = step(abs(row - 8.0) + abs(cell.x - floor(cell.x / 8.0) * 8.0 - 3.5), 4.2) * step(1.5, row) * step(row, 14.5);
+  col = mix(col, other, clamp(stripe + diamond, 0.0, 1.0));
+  let heel = smoothstep(0.2, 0.17, abs(uv.x - 0.5)) * smoothstep(0.47, 0.5, uv.y) * smoothstep(0.7, 0.67, uv.y);
+  col = mix(col, select(other, green, style == 2u), max(heel, smoothstep(0.86, 0.875, uv.y)));
+  return Surface(col * yarn * fuzz, vec3<f32>(0.0), 0.0, 1.0);
+}

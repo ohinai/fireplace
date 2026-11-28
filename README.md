@@ -18,6 +18,8 @@ with WebGPU: see *Publishing it* below for which).
 
 ![A fire of desert wood burning in the sand beside a Bedouin tent, under the stars](screenshots/desert-camp.webp)
 
+![The brick hearth's room dressed for Christmas: a lit tree with presents under it, a garland and stockings on the mantel](screenshots/brick-hearth-christmas.webp)
+
 ## Run it
 
 ```bash
@@ -81,6 +83,12 @@ just the fire: move the pointer (or tap) and a small button comes up to bring th
   with the Milky Way at its best); the stars *as they are* or with the constellations drawn and
   named. **Kettle:** set a kettle of water down by the fire (on a trivet beside the logs in a
   fireplace, on the embers outdoors) and watch it come to the boil, steam and bubble.
+- **Decorations** (the brick hearth's room): *Christmas* dresses the room: a fir tree in the
+  corner hung with fairy lights and glass baubles, a star on top and presents under it; a garland
+  of fir along the mantel with lights, berries and bows, and three knitted stockings hung from
+  it; a poinsettia on the hearth, and sprigs of fir and baubles round the candles. (The view
+  steps back to *The room* to take it in. It is remembered; a link ending `?festive=1` opens
+  with it on.)
 - **Volume.**
 
 and the rest under **More settings**:
@@ -158,7 +166,9 @@ otherwise it stays the site's own, so that sharing it shares the main page.)
   wicker basket of split logs by the hearth, a Persian rug, and a wingback armchair drawn up
   to the fire. Full: a side table with a mug of tea, a brown tabby asleep on the rug by the hearth, stretched out with its chin on
   the floor and a paw out (breathing),
-  a fiddle-leaf fig.
+  a fiddle-leaf fig. At Christmas (Settings → Decorations) the fig makes way for the tree: even
+  at Simple there is the garland, the stockings and the fir round the candles; Furnished adds
+  the tree and the poinsettia; Full the presents, and more lights and baubles on the tree.
 - **Hacienda:** a whitewashed chimney breast with an arched opening framed in hand-painted
   Talavera tiles, a hewn beam mantel on corbels and a hood up to the ceiling. The fire sits
   up on a raised, tiled hearth, on a pair of Spanish iron andirons (morillos), in a firebox of
@@ -431,6 +441,23 @@ logs see the cool room only through it, and firelight reaches the room only thro
 lamplight reaches into the firebox only through it). A pale, whitewashed room also bounces
 more of the firelight back than a brick one.
 
+The brickwork has relief: its joints are raked back and its faces rough (the normal is tilted
+by the slope of that relief, worked out in the wall's own coordinates), so lamplight and
+candlelight coming across a wall pick out every course.
+
+**Christmas** (`src/render/christmas.ts`). The fir, on the tree and in the garland, is built of
+sprays: each branch is a few plain strips fanned about its line, and the shader draws the
+branch, its twigs and every needle on them, leaving out the gaps between (and any strip seen on
+edge), so that close up it is needles and not polygons; far off, where a needle is finer than a
+pixel, they close up into a solid spray instead of glittering. The tree's branches stand in
+whorls up the trunk, drooping a little low down and reaching up near the top, with shorter
+ones between and more hanging deep inside, so it cannot be seen through. The fairy lights lie
+along the branches; the glow each throws on the needles (and baubles) round it is worked out
+once, when the room is built, and kept in the vertices, so it costs nothing to draw. The bulbs
+themselves are drawn every frame (each breathes a little; one in six twinkles), and together
+they light the room round the tree as one soft, warm light. The baubles mirror the lights as
+bright points; the wrapping paper and the stockings' knitting are patterns in the shader.
+
 The campfire burns in the open: its air is a box standing on the ground, open on every side
 and on top, with no chimney; the ring of stones is part of the ground the air flows over. The
 logs lose heat to the cold night sky above them, and sparks fly up into the night. The grid
@@ -472,6 +499,14 @@ trilinear one, so nothing of its cells shows even close up.) The hot air bends t
 blended over a few frames to smooth it. Sparks are thrown off glowing char, ride the
 simulated air and cool as they rise; a landing log knocks up a shower of them. Bloom and a
 filmic tonemap finish the image.
+
+Nothing casts a shadow, but corners and crannies are darker (`occlusion.wgsl`): for each point
+of the still scene, how much of what is round it (within a third of a metre) stands above its
+own surface says how closed in it is, and the room's bounced light, and half of the direct
+light, is dimmed by that. So books have depth on their shelves, a chair stands on the floor
+rather than floating over it, and the corners of a room fall away. It is worked out from the
+kept depth and normals only when the eye moves, like the materials, and costs nothing while
+the view holds still.
 
 Glowing surfaces (char, coals, sparks) keep their true colour, but their brightness is
 compressed. The eye adapts and sees embers glowing brightly next to flames; a camera
@@ -546,6 +581,7 @@ fire.critters.nextEyes = 0;               // eyes in the dark (outdoors, at nigh
 fire.critters.soon();                     // Bigfoot at the campfire, at the next chance (night or dusk)
 fire.view('stars'); fire.look({ target: [0, 0.3, 0], distance: 1, yaw: 0.5, pitch: 0.3 });  // point the camera
 fire.setDetail('high');                   // more (or less) furniture and scenery
+fire.setFestive(true);                    // the Christmas decorations (the brick hearth's room)
 fire.kettle(); fire.stepKettle(1);        // the kettle (once set down), and moving it on a second
 fire.addLog('damp');                      // any wood in src/config.ts, or 'kindling'
 fire.breakLog(0, 0.5);                    // snap the log in slot 0 in half
